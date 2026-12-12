@@ -115,7 +115,8 @@ data class FunctionMatcher<in T : Any>(
             false
         } else {
             try {
-                matchingFunc(arg)
+                // A value-class argument arrives erased to its underlying value, as in the capture matchers
+                matchingFunc(InternalPlatformDsl.boxCast(argumentType, arg))
             } catch (a: AssertionError) {
                 assertionErrorLogger(a)
                 false
@@ -136,7 +137,7 @@ data class FunctionWithNullableArgMatcher<in T : Any>(
 
     override fun match(arg: T?): Boolean =
         try {
-            matchingFunc(arg)
+            matchingFunc(arg?.let { InternalPlatformDsl.boxCast(argumentType, it) })
         } catch (a: AssertionError) {
             assertionErrorLogger(a)
             false
@@ -278,7 +279,8 @@ data class ComparingMatcher<T : Comparable<T>>(
     TypedMatcher {
     override fun match(arg: T?): Boolean {
         if (arg == null) return false
-        val n = arg.compareTo(value)
+        // A value-class argument arrives erased to its underlying value, as in the capture matchers
+        val n = InternalPlatformDsl.boxCast<T>(argumentType, arg).compareTo(value)
         return when (cmpFunc) {
             2 -> n >= 0
             1 -> n > 0
@@ -482,7 +484,7 @@ data class ArrayMatcher<in T : Any>(
         }
 
         repeat(arr.size) { i ->
-            if (!matchers[i].match(arr[i])) {
+            if (!matchers[i].matchOperand(arr[i])) {
                 return false
             }
         }
@@ -535,14 +537,14 @@ data class VarargMatcher<T : Any>(
 
         repeat(prefix.size) {
             val el = arr[it] as T?
-            if (!prefix[it].match(el)) {
+            if (!prefix[it].matchOperand(el)) {
                 return false
             }
         }
 
         repeat(postfix.size) {
             val el = arr[arr.size - postfix.size + it] as T?
-            if (!postfix[it].match(el)) {
+            if (!postfix[it].matchOperand(el)) {
                 return false
             }
         }
@@ -605,9 +607,10 @@ data class VarargMatcher<T : Any>(
 }
 
 /**
- * Tells whether [arg] has a type that this operand of `and`, `or` or `not` accepts. A typed operand
- * gets the type check that a top-level typed matcher gets, so an argument of another type neither
- * matches it nor is captured by it, instead of reaching it and failing with a ClassCastException.
+ * Tells whether [arg] has a type that this operand of `and`, `or` or `not`, or this matcher of one
+ * vararg element, accepts. A typed operand gets the type check that a top-level typed matcher gets,
+ * so an argument of another type neither matches it nor is captured by it, instead of reaching it
+ * and failing with a ClassCastException.
  * The parameter type is not known here, so a value class operand also accepts the underlying
  * value, as for a top-level matcher on a parameter of that value class.
  */
