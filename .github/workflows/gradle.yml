@@ -34,7 +34,7 @@ jobs:
 
       - name: Run tests with Gradle
         run: >
-          ./gradlew check
+          ./gradlew check ${{ github.repository_owner == 'dayanruben' && '--no-scan' || '' }}
           --stacktrace
           -Pio_mockk_kotlin_version=${{ matrix.kotlin-version }}
           -Pio_mockk_java_toolchain_test_version=${{ matrix.java-version }}
@@ -118,7 +118,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew connectedCheck
+          script: ./gradlew connectedCheck ${{ github.repository_owner == 'dayanruben' && '--no-scan' || '' }}
 
       - name: Junit Test Report
         uses: mikepenz/action-junit-report@v6
