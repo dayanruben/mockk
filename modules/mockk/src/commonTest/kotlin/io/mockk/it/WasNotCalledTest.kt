@@ -5,15 +5,21 @@ import io.mockk.MockKException
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyAll
+import io.mockk.coVerifyOrder
+import io.mockk.coVerifySequence
+import io.mockk.confirmVerified
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
+import io.mockk.verifyOrder
 import io.mockk.verifySequence
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class WasNotCalledTest {
     val mock = mockk<MockCls>()
@@ -123,6 +129,87 @@ class WasNotCalledTest {
     }
 
     @Test
+    fun wasNotCalledOnPrimitiveMethodCallResult() {
+        verify { mock.booleanOp(1) wasNot Called }
+        verify { mock.byteOp(1) wasNot Called }
+        verify { mock.shortOp(1) wasNot Called }
+        verify { mock.charOp(1) wasNot Called }
+        verify { mock.intOp(1) wasNot Called }
+        verify { mock.longOp(1) wasNot Called }
+        verify { mock.floatOp(1) wasNot Called }
+        verify { mock.doubleOp(1) wasNot Called }
+    }
+
+    @Test
+    fun wasNotCalledOnPrimitiveMethodCallResultShouldThrowAssertionErrorIfMethodHasBeenCalled() {
+        every { mock.floatOp(1) } returns 2.5f
+        every { mock.intOp(1) } returns 2
+
+        mock.floatOp(1)
+        mock.intOp(1)
+
+        assertFailsWith<AssertionError> {
+            verify { mock.floatOp(1) wasNot Called }
+        }
+        assertFailsWith<AssertionError> {
+            verify { mock.intOp(1) wasNot Called }
+        }
+    }
+
+    @Test
+    fun wasNotCalledOnNonSuspendPrimitiveMethodCallResultInCoroutineBlock() {
+        coVerify { mock.booleanOp(1) wasNot Called }
+        coVerify { mock.byteOp(1) wasNot Called }
+        coVerify { mock.shortOp(1) wasNot Called }
+        coVerify { mock.charOp(1) wasNot Called }
+        coVerify { mock.intOp(1) wasNot Called }
+        coVerify { mock.longOp(1) wasNot Called }
+        coVerify { mock.floatOp(1) wasNot Called }
+        coVerify { mock.doubleOp(1) wasNot Called }
+        coVerifyAll { mock.intOp(1) wasNot Called }
+        coVerifySequence { mock.intOp(1) wasNot Called }
+    }
+
+    @Test
+    fun wasNotCalledOnNonSuspendPrimitiveMethodCallResultInCoroutineBlockShouldThrowAssertionErrorIfMethodHasBeenCalled() {
+        every { mock.intOp(1) } returns 2
+
+        mock.intOp(1)
+
+        assertFailsWith<AssertionError> {
+            coVerify { mock.intOp(1) wasNot Called }
+        }
+    }
+
+    @Test
+    fun wasNotCalledOnNonSuspendPrimitiveMethodCallResultInCoroutineBlockKeepsOtherVerifications() {
+        every { mock.stringOp(1) } returns "stubbed"
+
+        mock.stringOp(1)
+
+        coVerify {
+            mock.stringOp(1)
+            mock.intOp(1) wasNot Called
+        }
+
+        confirmVerified(mock)
+    }
+
+    @Test
+    fun wasNotCalledOnPlainPrimitiveValueStillThrows() {
+        every { mock.intOp(1) } returns 2
+
+        mock.intOp(1)
+
+        assertFailsWith<MockKException>("was not can should throw MockKException on non mock object") {
+            verify {
+                mock.intOp(1)
+                7 wasNot Called
+            }
+        }
+    }
+
+    @Test
     fun wasNotCalledOnMethodCallResultDoesNotDisableOtherVerifications() {
         every { mock.stringOp(1) } returns "stubbed"
         every { mock.flowOp(1, 2) } returns flowOf(1, 2)
@@ -154,6 +241,66 @@ class WasNotCalledTest {
         verifySequence {
             mock.flowOp(1, 2) wasNot Called
         }
+    }
+
+    @Test
+    fun wasNotCalledOnMethodCallResultInOrderVerification() {
+        verifyOrder { mock.stringOp(1) wasNot Called }
+    }
+
+    @Test
+    fun wasNotCalledOnMockedObjectInOrderVerification() {
+        verifyOrder { mock wasNot Called }
+    }
+
+    @Test
+    fun wasNotCalledOnSuspendMethodCallResultInOrderVerification() {
+        coVerifyOrder { mock.suspendOp(1) wasNot Called }
+    }
+
+    @Test
+    fun wasNotCalledOnMethodCallResultInOrderVerificationShouldThrowAssertionErrorIfMethodHasBeenCalled() {
+        every { mock.stringOp(1) } returns "stubbed"
+
+        mock.stringOp(1)
+
+        val error =
+            assertFailsWith<AssertionError> {
+                verifyOrder { mock.stringOp(1) wasNot Called }
+            }
+        assertTrue(error.message!!.contains("should not be called"), error.message)
+    }
+
+    @Test
+    fun wasNotCalledOnMockedObjectInOrderVerificationShouldThrowAssertionErrorIfMockHasBeenCalled() {
+        every { mock.stringOp(1) } returns "stubbed"
+
+        mock.stringOp(1)
+
+        val error =
+            assertFailsWith<AssertionError> {
+                verifyOrder { mock wasNot Called }
+            }
+        assertTrue(error.message!!.contains("should not be called"), error.message)
+    }
+
+    @Test
+    fun wasNotCalledOnMethodCallResultInOrderVerificationKeepsOrderOfOtherCalls() {
+        every { mock.stringOp(1) } returns "stubbed"
+        every { mock.stringOp(2) } returns "stubbed"
+
+        mock.stringOp(2)
+        mock.stringOp(1)
+
+        val error =
+            assertFailsWith<AssertionError> {
+                verifyOrder {
+                    mock.stringOp(1)
+                    mock.stringOp(3) wasNot Called
+                    mock.stringOp(2)
+                }
+            }
+        assertTrue(error.message!!.contains("calls are not in verification order"), error.message)
     }
 
     @Test
@@ -255,6 +402,22 @@ class WasNotCalledTest {
         fun unitOp(a: Int) {
             // no-op
         }
+
+        fun booleanOp(a: Int) = true
+
+        fun byteOp(a: Int): Byte = 1
+
+        fun shortOp(a: Int): Short = 1
+
+        fun charOp(a: Int): Char = 'c'
+
+        fun intOp(a: Int) = a + 1
+
+        fun longOp(a: Int): Long = a + 1L
+
+        fun floatOp(a: Int): Float = 1.5f
+
+        fun doubleOp(a: Int): Double = 1.5
 
         suspend fun suspendOp(a: Int): String = "value:$a"
     }
