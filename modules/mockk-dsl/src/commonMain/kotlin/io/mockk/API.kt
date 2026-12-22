@@ -3227,15 +3227,15 @@ class MockKAnswerScope<T, B>(
     val nArgs
         get() = invocation.args.size
 
-    inline fun <reified T> firstArg(): T = boxedArgument(T::class, invocation.args[0])
+    inline fun <reified T> firstArg(): T = boxedArgument(T::class, 0)
 
-    inline fun <reified T> secondArg(): T = boxedArgument(T::class, invocation.args[1])
+    inline fun <reified T> secondArg(): T = boxedArgument(T::class, 1)
 
-    inline fun <reified T> thirdArg(): T = boxedArgument(T::class, invocation.args[2])
+    inline fun <reified T> thirdArg(): T = boxedArgument(T::class, 2)
 
-    inline fun <reified T> lastArg(): T = boxedArgument(T::class, invocation.args.last())
+    inline fun <reified T> lastArg(): T = boxedArgument(T::class, invocation.args.lastIndex)
 
-    inline fun <reified T> arg(n: Int): T = boxedArgument(T::class, invocation.args[n])
+    inline fun <reified T> arg(n: Int): T = boxedArgument(T::class, n)
 
     /**
      * Casts an invocation argument to [T], re-boxing erased value-class values.
@@ -3245,6 +3245,9 @@ class MockKAnswerScope<T, B>(
      * class backed by `Int`) while the caller passed a boxed instance.
      * [InternalPlatformDsl.boxCast] re-boxes such values and passes already-boxed or
      * plain arguments through unchanged, mirroring what the capture matchers do.
+     *
+     * The accessors now call the overload taking the argument index. This one stays for code
+     * compiled against earlier versions, which has the accessors inlined.
      */
     @PublishedApi
     @Suppress("UNCHECKED_CAST")
@@ -3256,6 +3259,24 @@ class MockKAnswerScope<T, B>(
             arg == null -> arg as T
             else -> InternalPlatformDsl.boxCast<Any>(cls, arg) as T
         }
+
+    /**
+     * Casts the invocation argument at [index] to [T], as [boxedArgument] does.
+     *
+     * A value class wrapping `null`, such as `Name(null)` for `value class Name(val value: String?)`,
+     * reaches the mock as a plain `null` when the parameter is erased to the underlying type.
+     * The parameter type tells it apart from a `null` passed for a nullable value-class
+     * parameter, which keeps the value class type.
+     */
+    @PublishedApi
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T> boxedArgument(
+        cls: KClass<*>,
+        index: Int,
+    ): T {
+        val arg = invocation.args[index] ?: return cls.nullArgument(invocation.method.paramTypes.getOrNull(index)) as T
+        return InternalPlatformDsl.boxCast<Any>(cls, arg) as T
+    }
 
     @Suppress("NOTHING_TO_INLINE")
     inline fun <T> MutableList<T>.captured() = last()
@@ -5633,6 +5654,14 @@ data class InvocationMatcher(
         return true
     }
 
+    /**
+     * The argument at [index] of [invocation] as the matcher at [index] gets it in [match].
+     */
+    fun matchedArgument(
+        invocation: Invocation,
+        index: Int,
+    ): Any? = args[index].argumentOf(invocation, index)
+
     fun captureAnswer(invocation: Invocation) {
         for ((idx, argMatcher) in args.withIndex()) {
             if (argMatcher is CapturingMatcher) {
@@ -5642,17 +5671,23 @@ data class InvocationMatcher(
     }
 
     /**
-     * The argument at [index] of [invocation] as this matcher should see it: a typed matcher of
-     * a value class gets a value class wrapping `null` back instead of a plain `null`, which it
-     * would neither match nor capture.
+     * The argument at [index] of [invocation] as this matcher should see it: a typed or equality
+     * matcher of a value class gets a value class wrapping `null` back instead of a plain `null`,
+     * which it would neither match nor capture.
      */
     private fun Matcher<*>.argumentOf(
         invocation: Invocation,
         index: Int,
     ): Any? {
         val arg = invocation.args[index]
-        if (arg != null || this !is TypedMatcher) return arg
-        return argumentType.nullArgument(invocation.method.paramTypes.getOrNull(index))
+        if (arg != null) return arg
+        val type =
+            when (this) {
+                is TypedMatcher -> argumentType
+                is EqMatcher<*> -> valueClass
+                else -> return null
+            }
+        return type.nullArgument(invocation.method.paramTypes.getOrNull(index))
     }
 
     override fun equals(other: Any?): Boolean {

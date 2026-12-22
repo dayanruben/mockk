@@ -421,6 +421,7 @@ public final class io/mockk/InvocationMatcher {
 	public final fun getSelf ()Ljava/lang/Object;
 	public fun hashCode ()I
 	public final fun match (Lio/mockk/Invocation;)Z
+	public final fun matchedArgument (Lio/mockk/Invocation;I)Ljava/lang/Object;
 	public final fun substitute (Ljava/util/Map;)Lio/mockk/InvocationMatcher;
 	public fun toString ()Ljava/lang/String;
 }
@@ -533,6 +534,7 @@ public final class io/mockk/MockKAdditionalAnswerScope {
 
 public final class io/mockk/MockKAnswerScope {
 	public fun <init> (Lio/mockk/CapturingSlot;Lio/mockk/Call;)V
+	public final fun boxedArgument (Lkotlin/reflect/KClass;I)Ljava/lang/Object;
 	public final fun boxedArgument (Lkotlin/reflect/KClass;Ljava/lang/Object;)Ljava/lang/Object;
 	public final fun callOriginal ()Ljava/lang/Object;
 	public final fun captured (Ljava/util/List;)Ljava/lang/Object;
