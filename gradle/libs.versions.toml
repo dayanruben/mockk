@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.5.0-RC2"
+kotlin = "2.5.20-Beta1"
 coroutines = "1.10.2"
 
 android-gradle = "8.13.2"
