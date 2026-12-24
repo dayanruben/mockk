@@ -136,7 +136,7 @@ actual object InternalPlatformDsl {
         allowSuspendFallback: Boolean,
     ): Boolean =
         parameters.withIndex().all { (index, parameter) ->
-            val value = params[index]
+            val value = params[index] ?: return@all acceptsNull(parameter.type)
             when (val classifier = parameter.type.classifier) {
                 is KClass<*> -> classifier.isInstance(value)
                 is KTypeParameter -> classifier.upperBounds.anyIsInstance(value)
@@ -144,6 +144,16 @@ actual object InternalPlatformDsl {
                 else -> false
             }
         }
+
+    private fun KFunction<*>.acceptsNull(type: KType): Boolean {
+        val typeParameter = type.classifier as? KTypeParameter
+        return type.isMarkedNullable ||
+            typeParameter?.upperBounds?.all { it.isMarkedNullable } == true ||
+            // Java types carry no nullability, so there only a primitive rules null out
+            (isDeclaredInJava() && (type.javaType as? Class<*>)?.isPrimitive != true)
+    }
+
+    private fun KFunction<*>.isDeclaredInJava(): Boolean = javaMethod?.declaringClass?.isAnnotationPresent(Metadata::class.java) == false
 
     private fun KType.matchesSuspendFunctionOnJvm(value: Any?): Boolean {
         // Before Kotlin 2.3 (KT-79206), suspend function types have no classifier.
@@ -305,6 +315,29 @@ actual object InternalPlatformDsl {
                 else -> boxNullPayload(type.classifier as? KClass<*> ?: return null) ?: return null
             }
         return constructor.apply { isAccessible = true }.call(value)
+    }
+
+    internal actual fun substituteArrayElements(
+        value: Any,
+        substituteElement: (Any?) -> Any?,
+    ): Any {
+        if (value !is Array<*>) return value
+        var changed = false
+        val elements =
+            value.map { element ->
+                val substituted = substituteElement(element)
+                if (substituted !== element) changed = true
+                substituted
+            }
+        if (!changed) return value
+        val result =
+            java.lang.reflect.Array
+                .newInstance(value.javaClass.componentType, elements.size)
+        for ((index, element) in elements.withIndex()) {
+            java.lang.reflect.Array
+                .set(result, index, element)
+        }
+        return result
     }
 }
 
