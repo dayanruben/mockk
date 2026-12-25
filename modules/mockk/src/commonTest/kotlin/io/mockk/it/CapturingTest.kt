@@ -11,12 +11,15 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyAny
 import io.mockk.verifyOrder
 import kotlinx.coroutines.coroutineScope
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -27,6 +30,19 @@ class CapturingTest {
     fun setup() {
         every { mock.doSomething("1", "data1") } returns "result1"
         every { mock.doSomething("2", "data2") } returns "result2"
+    }
+
+    @Test
+    fun failedInverseVerificationDoesNotOverwriteSlot() {
+        mock.doSomething("1", "data1")
+        val dataSlot = slot<String>()
+        dataSlot.captured = "previous"
+
+        assertFailsWith<AssertionError> {
+            verify(inverse = true) { mock.doSomething("1", capture(dataSlot)) }
+        }
+
+        assertEquals("previous", dataSlot.captured)
     }
 
     @Test
@@ -260,6 +276,54 @@ class CapturingTest {
         }
 
         assertEquals(args, list)
+    }
+
+    @Test
+    fun `verify requires a list to capture multiple nullable arguments`() {
+        val target = mockk<MockNullableCls>(relaxed = true)
+        target.call("one")
+        target.call(null)
+
+        val argument = slot<String?>()
+        val error =
+            assertFailsWith<MockKException> {
+                verify(exactly = 2) { target.call(captureNullable(argument)) }
+            }
+        assertContains(error.message!!, "mutableList")
+        assertFalse(argument.isCaptured)
+
+        val arguments = mutableListOf<String?>()
+        verify(exactly = 2) { target.call(captureNullable(arguments)) }
+        assertEquals(listOf("one", null), arguments)
+    }
+
+    @Test
+    fun `verifyAny rejects multiple matches for a nullable slot even when neither argument is null`() {
+        val target = mockk<MockNullableCls>(relaxed = true)
+        target.call("one")
+        target.call("two")
+
+        val argument = slot<String?>()
+        assertFailsWith<MockKException> {
+            verifyAny(exactly = 2) { target.call(captureNullable(argument)) }
+        }
+        assertFalse(argument.isCaptured)
+    }
+
+    @Test
+    fun `verifyAny allows one match per pattern with nullable slots`() {
+        val target = mockk<MockedSubject>(relaxed = true)
+        target.doSomething("1", null)
+        target.doSomething("2", "two")
+
+        val first = slot<String?>()
+        val second = slot<String?>()
+        verifyAny(exactly = 2) {
+            target.doSomething("1", captureNullable(first))
+            target.doSomething("2", captureNullable(second))
+        }
+        assertNull(first.captured)
+        assertEquals("two", second.captured)
     }
 
     @Test
