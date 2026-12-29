@@ -2880,12 +2880,20 @@ open class MockKMatcherScope(
         return placeholder
     }
 
+    /**
+     * Stands for the objects that were constructed with arguments that [matchers] accept.
+     *
+     * In a `verify` block without any call, it verifies the constructor calls themselves.
+     * Without [matchers], these are the calls of the constructor without parameters.
+     */
     @Suppress("UNCHECKED_CAST")
     inline fun <reified T : Any> constructedWith(vararg matchers: Matcher<*>): T =
-        MockKGateway.implementation().constructorMockFactory.mockPlaceholder(
-            T::class,
-            args = matchers as Array<Matcher<*>>,
-        )
+        callRecorder.constructorCallPlaceholder(T::class, matchers.asList()) {
+            MockKGateway.implementation().constructorMockFactory.mockPlaceholder(
+                T::class,
+                args = matchers as Array<Matcher<*>>,
+            )
+        }
 }
 
 /**
@@ -3007,11 +3015,24 @@ class MockKVerificationScope(
     }
 }
 
+private fun checkCallCountBounds(
+    min: Int,
+    max: Int,
+) {
+    if (min < 0 || max < 0) {
+        throw MockKException("call count should be non-negative")
+    }
+    if (min > max) {
+        throw MockKException("call count range should not be empty")
+    }
+}
+
 /**
  * Part of DSL. Additional operations for call count verification scope.
  */
 class MockKCallCountVerificationScope {
     operator fun Int.times(verifyBlock: MockKVerificationScope.() -> Unit) {
+        checkCallCountBounds(this, this)
         MockKGateway.implementation().verifier.verify(
             VerificationParameters(Ordering.UNORDERED, min = this, max = this, inverse = false, timeout = 0),
             verifyBlock,
@@ -3020,6 +3041,7 @@ class MockKCallCountVerificationScope {
     }
 
     operator fun IntRange.times(verifyBlock: MockKVerificationScope.() -> Unit) {
+        checkCallCountBounds(first, last)
         MockKGateway.implementation().verifier.verify(
             VerificationParameters(Ordering.UNORDERED, min = this.first, max = this.last, inverse = false, timeout = 0),
             verifyBlock,
@@ -3033,6 +3055,7 @@ class MockKCallCountVerificationScope {
  */
 class MockKCallCountCoVerificationScope {
     operator fun Int.times(verifyBlock: suspend MockKVerificationScope.() -> Unit) {
+        checkCallCountBounds(this, this)
         MockKGateway.implementation().verifier.verify(
             VerificationParameters(Ordering.UNORDERED, min = this, max = this, inverse = false, timeout = 0),
             null,
@@ -3041,6 +3064,7 @@ class MockKCallCountCoVerificationScope {
     }
 
     operator fun IntRange.times(verifyBlock: suspend MockKVerificationScope.() -> Unit) {
+        checkCallCountBounds(first, last)
         MockKGateway.implementation().verifier.verify(
             VerificationParameters(Ordering.UNORDERED, min = this.first, max = this.last, inverse = false, timeout = 0),
             null,
@@ -3371,7 +3395,11 @@ class MockKAnswerScope<T, B>(
         get() = valueAny as B
 
     val valueAny: Any?
-        get() = firstArg()
+        get() {
+            // A value class arrives as its underlying value; a matcher such as any<UserId>() knows the class
+            val type = (matcher.args.firstOrNull() as? TypedMatcher)?.argumentType ?: Any::class
+            return boxedArgument(type, 0)
+        }
 
     private val backingFieldValue: BackingFieldValue? by lazy { call.fieldValueProvider() }
 
@@ -3438,8 +3466,9 @@ object MockKCancellationRegistry {
             newCancellation: MockKCancellation,
         ) {
             val map = mapTl.value
-            map.remove(key)?.invoke()
-            map[key] = newCancellation
+            val registryKey = registryKey(key)
+            map.remove(registryKey)?.invoke()
+            map[registryKey] = newCancellation
         }
 
         fun cancelAll() {
@@ -3449,8 +3478,20 @@ object MockKCancellationRegistry {
         }
 
         fun cancel(key: Any) {
-            mapTl.value.remove(key)?.invoke()
+            mapTl.value.remove(registryKey(key))?.invoke()
         }
+
+        // Mocked objects are told apart by identity: equal objects are separate mocks, and calling
+        // `hashCode` or `equals` of a mocked object would record a call the test never made.
+        private fun registryKey(key: Any): Any = if (key is KClass<*>) key else IdentityKey(key)
+    }
+
+    private class IdentityKey(
+        private val value: Any,
+    ) {
+        override fun equals(other: Any?): Boolean = other is IdentityKey && value === other.value
+
+        override fun hashCode(): Int = InternalPlatformDsl.identityHashCode(value)
     }
 
     private val stack = InternalPlatformDsl.threadLocal { mutableListOf<MockKCancellation>() }
