@@ -1,5 +1,6 @@
 package io.mockk.it
 
+import io.mockk.Called
 import io.mockk.CaptureMatcher
 import io.mockk.CapturingSlotMatcher
 import io.mockk.EqMatcher
@@ -124,6 +125,48 @@ class ConstructorCallVerificationTest {
     fun failsWhenNothingWasConstructed() {
         assertFailsWith<AssertionError> { verify { constructedWith<File>(EqMatcher("a"), EqMatcher(1)) } }
         verify(exactly = 0) { constructedWith<File>(EqMatcher("a"), EqMatcher(1)) }
+    }
+
+    @Test
+    fun hintsWhenNoConstructorCallHasTheMatchedArgumentCount() {
+        File("a") // size is defaulted, so the call is recorded as File("a", 7)
+
+        val message =
+            assertFailsWith<AssertionError> {
+                verify { constructedWith<File>(EqMatcher("a")) }
+            }.message!!
+
+        assertTrue("(eq(a)). 0 matching constructor calls found, but needs at least 1 calls" in message, message)
+        assertTrue("1) File(a, 7)" in message, message)
+        assertTrue("Hint: no recorded constructor call has 1 argument(s)" in message, message)
+        assertTrue("Pass one matcher for each constructor parameter" in message, message)
+    }
+
+    @Test
+    fun noHintWhenARecordedCallHasTheMatchedArgumentCount() {
+        File("a", 7) // full arity recorded; only the values differ from the matchers
+
+        val message =
+            assertFailsWith<AssertionError> {
+                verify { constructedWith<File>(EqMatcher("a"), EqMatcher(1)) }
+            }.message!!
+
+        assertTrue("(eq(a), eq(1)). 0 matching constructor calls found" in message, message)
+        assertTrue("Hint:" !in message, message)
+    }
+
+    @Test
+    fun noHintForTheNoMatchersForm() {
+        mockkConstructor(Connection::class)
+        Connection("example.org") // only the one-argument constructor was used
+
+        val message =
+            assertFailsWith<AssertionError> {
+                verify { constructedWith<Connection>() }
+            }.message!!
+
+        assertTrue("0 matching constructor calls found, but needs at least 1 calls" in message, message)
+        assertTrue("Hint:" !in message, message)
     }
 
     @Test
@@ -425,6 +468,59 @@ class ConstructorCallVerificationTest {
         )) {
             val message = assertFailsWith<MockKException> { verification() }.message!!
             assertTrue("constructedWith<T>(...) placeholder can only be verified with verify" in message, message)
+        }
+    }
+
+    @Test
+    fun mixedBlockVerifiesTheStandaloneConstructorPart() {
+        val archive = mockk<Archive>(relaxed = true)
+
+        File("a", 1)
+        archive.add()
+
+        assertFailsWith<AssertionError> {
+            verify {
+                constructedWith<File>(EqMatcher("b"), EqMatcher(2))
+                archive.add()
+            }
+        }
+    }
+
+    @Test
+    fun mixedBlockStillVerifiesTheRegularCall() {
+        val archive = mockk<Archive>(relaxed = true)
+
+        File("a", 1)
+
+        assertFailsWith<AssertionError> {
+            verify {
+                constructedWith<File>(EqMatcher("a"), EqMatcher(1))
+                archive.add()
+            }
+        }
+    }
+
+    @Test
+    fun orderedMixedBlockRejectsThePlaceholder() {
+        val archive = mockk<Archive>(relaxed = true)
+
+        File("a", 1)
+        archive.add()
+
+        val message =
+            assertFailsWith<MockKException> {
+                verifyOrder {
+                    constructedWith<File>(EqMatcher("a"), EqMatcher(1))
+                    archive.add()
+                }
+            }.message!!
+        assertTrue("can only be verified with verify" in message, message)
+    }
+
+    @Test
+    fun wasNotMarkerOfAPlaceholderKeepsItsFlow() {
+        assertFailsWith<MockKException> {
+            verify { constructedWith<File>(EqMatcher("a"), EqMatcher(1)) wasNot Called }
         }
     }
 }
